@@ -23,13 +23,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Decode and apply bilingual F10 source patch
+      - name: Reassemble and apply bilingual F10 source patch
         run: |
-          $encoded = 'customizations/f10-bilingual.patch.xz.b64'
-          if (-not (Test-Path $encoded)) { throw "Missing source patch: $encoded" }
           $patchFile = Join-Path $env:RUNNER_TEMP 'f10-bilingual.patch'
-          python -c "import base64,lzma,pathlib,sys; p=pathlib.Path(r'$encoded'); pathlib.Path(r'$patchFile').write_bytes(lzma.decompress(base64.b64decode(p.read_text(encoding='ascii'))))"
-          if ($LASTEXITCODE -ne 0) { throw 'Could not decode bilingual patch.' }
+          python -c "import base64,lzma,pathlib; fs=sorted(pathlib.Path('customizations').glob('f10-patch-*.b64')); assert len(fs)==16, f'Expected 16 patch segments, found {len(fs)}'; encoded=''.join(p.read_text(encoding='ascii').strip() for p in fs); pathlib.Path(r'$patchFile').write_bytes(lzma.decompress(base64.b64decode(encoded)))"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not reassemble/decode bilingual patch.' }
           git apply --check $patchFile
           if ($LASTEXITCODE -ne 0) { throw 'Bilingual patch does not apply cleanly.' }
           git apply $patchFile
