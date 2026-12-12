@@ -23,23 +23,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Apply bilingual F10 source patch
+      - name: Decode and apply bilingual F10 source patch
         run: |
-          if (-not (Test-Path 'customizations/f10-bilingual-source.tar.xz')) {
-            throw 'The bilingual source archive is missing.'
-          }
-          $patchRoot = Join-Path $env:RUNNER_TEMP 'f10-bilingual-patch'
-          New-Item -ItemType Directory -Path $patchRoot -Force | Out-Null
-          tar -xf 'customizations/f10-bilingual-source.tar.xz' -C $patchRoot
-          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the bilingual source archive.' }
-          Get-ChildItem -LiteralPath $patchRoot -Force | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination $PWD -Recurse -Force
-          }
+          $encoded = 'customizations/f10-bilingual.patch.xz.b64'
+          if (-not (Test-Path $encoded)) { throw "Missing source patch: $encoded" }
+          $patchFile = Join-Path $env:RUNNER_TEMP 'f10-bilingual.patch'
+          python -c "import base64,lzma,pathlib,sys; p=pathlib.Path(r'$encoded'); pathlib.Path(r'$patchFile').write_bytes(lzma.decompress(base64.b64decode(p.read_text(encoding='ascii'))))"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not decode bilingual patch.' }
+          git apply --check $patchFile
+          if ($LASTEXITCODE -ne 0) { throw 'Bilingual patch does not apply cleanly.' }
+          git apply $patchFile
+          if ($LASTEXITCODE -ne 0) { throw 'Could not apply bilingual patch.' }
+          git diff --check
+          if ($LASTEXITCODE -ne 0) { throw 'Patch contains whitespace errors.' }
 
       - uses: actions-rust-lang/setup-rust-toolchain@v1
 
-      - name: Compile and run Rust tests
+      - name: Format and run Rust tests
         run: |
+          cargo fmt --all -- --check
+          if ($LASTEXITCODE -ne 0) { throw 'Rust formatting check failed.' }
           cargo test --locked --lib -p larp-hle -p larp-gpu
           if ($LASTEXITCODE -ne 0) { throw 'larp-hle / larp-gpu tests failed.' }
           cargo test --locked -p larp
