@@ -1,0 +1,1 @@
+Trigger the Rust tests and Windows executable build after CI adjustment.
