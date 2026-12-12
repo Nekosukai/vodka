@@ -1,0 +1,66 @@
+name: F10 bilingual Windows build
+
+on:
+  push:
+    branches:
+      - f10-bilingual-ci
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: f10-bilingual-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply bilingual F10 source patch
+        run: |
+          if (-not (Test-Path 'customizations/f10-bilingual-source.tar.xz')) {
+            throw 'The bilingual source archive is missing.'
+          }
+          $patchRoot = Join-Path $env:RUNNER_TEMP 'f10-bilingual-patch'
+          New-Item -ItemType Directory -Path $patchRoot -Force | Out-Null
+          tar -xf 'customizations/f10-bilingual-source.tar.xz' -C $patchRoot
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract the bilingual source archive.' }
+          Get-ChildItem -LiteralPath $patchRoot -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $PWD -Recurse -Force
+          }
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+
+      - name: Compile and run Rust tests
+        run: |
+          cargo test --locked --lib -p larp-hle -p larp-gpu
+          if ($LASTEXITCODE -ne 0) { throw 'larp-hle / larp-gpu tests failed.' }
+          cargo test --locked -p larp
+          if ($LASTEXITCODE -ne 0) { throw 'larp tests failed.' }
+
+      - name: Build Windows release executable
+        run: |
+          cargo build --locked --release --target x86_64-pc-windows-msvc -p larp
+          if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
+
+      - name: Smoke test executable
+        run: |
+          $exe = 'target/x86_64-pc-windows-msvc/release/vodka.exe'
+          if (-not (Test-Path $exe)) { throw "Executable not found: $exe" }
+          & $exe --help
+          if ($LASTEXITCODE -ne 0) { throw 'vodka.exe --help smoke test failed.' }
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: vodka-f10-bilingual-windows-x64
+          path: target/x86_64-pc-windows-msvc/release/vodka.exe
+          if-no-files-found: error
+          retention-days: 14
